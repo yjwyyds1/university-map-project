@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全国高校地图查询系统</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Microsoft YaHei","SimHei",sans-serif;background:#eef1f5;overflow:hidden}
+.header{background:linear-gradient(135deg,#1565c0,#0d47a1);color:#fff;padding:14px 30px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 2px 12px rgba(0,0,0,.2);z-index:100;position:relative}
+.header h1{font-size:22px;letter-spacing:2px}
+.header .sub{font-size:12px;opacity:.8}
+.main{display:flex;height:calc(100vh - 60px)}
+.panel{width:380px;background:#fff;display:flex;flex-direction:column;box-shadow:2px 0 16px rgba(0,0,0,.1);z-index:50}
+.search-area{padding:14px;border-bottom:1px solid #eee;display:flex;flex-direction:column;gap:10px}
+.search-row{display:flex;gap:0}
+.search-row input{flex:1;padding:11px 14px;font-size:14px;border:2px solid #e0e0e0;border-right:none;border-radius:8px 0 0 8px;outline:none;transition:border-color .3s}
+.search-row input:focus{border-color:#1565c0}
+.search-row button{padding:11px 22px;background:#1565c0;color:#fff;border:none;border-radius:0 8px 8px 0;cursor:pointer;font-size:14px;font-weight:bold;transition:background .3s}
+.search-row button:hover{background:#0d47a1}
+.search-row button:active{transform:scale(.97)}
+.filter-row{display:flex;gap:6px}
+.filter-row select{flex:1;min-width:0;padding:8px 4px;border:1px solid #ddd;border-radius:6px;font-size:12px;outline:none;background:#fff;cursor:pointer}
+.filter-row select:hover{border-color:#1565c0}
+.btn-reset{padding:8px 14px;border:1px solid #ddd;border-radius:6px;background:#fafafa;cursor:pointer;font-size:12px;color:#888;white-space:nowrap;transition:.2s}
+.btn-reset:hover{background:#f0f0f0;color:#333}
+.stats-area{padding:10px 14px;display:flex;gap:8px;border-bottom:1px solid #eee}
+.stat-badge{flex:1;text-align:center;padding:8px 4px;border-radius:8px;color:#fff;font-size:11px;font-weight:500}
+.stat-badge .big{font-size:20px;font-weight:bold;display:block}
+.stat-badge.s1{background:linear-gradient(135deg,#667eea,#764ba2)}
+.stat-badge.s2{background:linear-gradient(135deg,#f093fb,#f5576c)}
+.stat-badge.s3{background:linear-gradient(135deg,#4facfe,#00f2fe)}
+.stat-badge.s4{background:linear-gradient(135deg,#43e97b,#38f9d7)}
+.result-area{flex:1;overflow-y:auto;padding:8px 14px}
+.result-item{padding:12px 14px;margin-bottom:8px;border:1px solid #eee;border-radius:8px;cursor:pointer;background:#fff;transition:all .2s;position:relative;overflow:hidden}
+.result-item::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:#1565c0;transform:scaleY(0);transition:transform .2s}
+.result-item:hover{background:#f5f8ff;border-color:#1565c0;box-shadow:0 2px 12px rgba(21,101,192,.12);transform:translateX(2px)}
+.result-item:hover::before{transform:scaleY(1)}
+.result-item .title{font-size:14px;font-weight:bold;color:#1a1a1a}
+.result-item .title .idx{color:#1565c0;margin-right:4px}
+.result-item .subtitle{font-size:11px;color:#888;margin-top:4px}
+.result-item .tags{margin-top:4px;display:flex;gap:5px;flex-wrap:wrap}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:500}
+.tag.level{background:#e3f2fd;color:#1565c0}
+.tag.nature{background:#fff3e0;color:#e65100}
+.tag.loc{background:#e8f5e9;color:#2e7d32}
+.result-item.no-loc{opacity:.5;cursor:default}
+.result-item.no-loc:hover{background:#fff;border-color:#eee;transform:none;box-shadow:none}
+.result-item.active{background:#e3f2fd!important;border-color:#1565c0!important;box-shadow:0 2px 16px rgba(21,101,192,.2)!important}
+.result-item.active::before{transform:scaleY(1)}
+.result-item.active .title{color:#1565c0}
+.empty-state{text-align:center;padding:40px 20px;color:#bbb}
+.empty-state .icon{font-size:48px;margin-bottom:12px}
+.empty-state p{font-size:13px}
+.map-wrap{flex:1;position:relative}
+#map{width:100%;height:100%}
+.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:10px 24px;border-radius:20px;font-size:13px;z-index:9999;pointer-events:none;opacity:0;transition:opacity .3s}
+.toast.show{opacity:1}
+.loading-dot{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9998}
+.loading-dot.show{display:block}
+.loading-dot::after{content:'';display:block;width:40px;height:40px;border:3px solid #1565c0;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<div class="header">
+    <h1>&#127891; 全国高校地图查询系统</h1>
+    <span class="sub">2917所高校 &middot; MongoDB &middot; 百度地图</span>
+</div>
+
+<div class="main">
+    <!-- 左侧面板 -->
+    <div class="panel">
+        <div class="search-area">
+            <div class="search-row">
+                <input type="text" id="kw" placeholder="输入高校名称，如：华中科技大学" autocomplete="off">
+                <button id="btnSearch" onclick="doSearch()">&#128269; 搜索</button>
+            </div>
+            <div class="filter-row">
+                <select id="fp" onchange="doSearch()"><option value="">&#127760; 全部省份</option></select>
+                <select id="fl" onchange="doSearch()"><option value="">全部层次</option><option value="本科">本科</option><option value="专科">专科</option></select>
+                <select id="fn" onchange="doSearch()"><option value="">全部性质</option><option value="公办">公办</option><option value="民办">民办</option></select>
+                <button class="btn-reset" onclick="resetAll()">&#8635; 重置</button>
+            </div>
+        </div>
+
+        <div class="stats-area">
+            <div class="stat-badge s1"><span class="big" id="st">0</span>高校总数</div>
+            <div class="stat-badge s2"><span class="big" id="su">0</span>本科院校</div>
+            <div class="stat-badge s3"><span class="big" id="sp">0</span>公办院校</div>
+            <div class="stat-badge s4"><span class="big" id="sr">0</span>当前结果</div>
+        </div>
+
+        <div class="result-area" id="rl">
+            <div class="empty-state">
+                <div class="icon">&#128270;</div>
+                <p>输入关键词或选择筛选条件<br>开始查询全国高校数据</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 地图 -->
+    <div class="map-wrap">
+        <div id="map"></div>
+    </div>
+</div>
+
+<div class="loading-dot" id="loader"></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://api.map.baidu.com/api?v=3.0&ak=STsyrWGAD8YpjzxqegPvEl0OvigV34Qk&type=webgl"></script>
+<script>
+// ==================== 全局变量 ====================
+var $ = function(id) { return document.getElementById(id); };
+var map = null;
+var mapOk = false;
+var markers = [];
+var currentInfoWin = null;
+var currentPoint = null;
+var currentZoom = 5;
+var lastFlyTime = 0;
+
+// ==================== Toast提示 ====================
+function showToast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function() { t.classList.remove('show'); }, 2000);
+}
+
+// ==================== 地图初始化 ====================
+function initMap() {
+    if (typeof BMapGL === 'undefined') {
+        document.getElementById('map').innerHTML =
+            '<div style="display:flex;align-items:center;justify-content:center;height:100%;background:#f8f9fa;text-align:center;font-size:14px;color:#666;">' +
+            '<div><div style="font-size:48px;">&#x1F5FA;</div><p style="color:#d32f2f;font-weight:bold;margin-top:10px;">地图加载失败</p>' +
+            '<p style="margin-top:12px;">需申请百度地图"浏览器端"AK</p>' +
+            '<p style="font-size:12px;color:#999;">1. <a href="https://lbsyun.baidu.com/apiconsole/key" target="_blank" style="color:#1565c0;">百度地图控制台</a> ' +
+            '2. 应用类型选"浏览器端" 3. Referer白名单填*</p></div></div>';
+        return;
+    }
+    mapOk = true;
+    map = new BMapGL.Map('map');
+    map.centerAndZoom(new BMapGL.Point(116.404, 39.915), 5);
+    map.enableScrollWheelZoom(true);
+    map.addControl(new BMapGL.NavigationControl());
+    map.addControl(new BMapGL.ScaleControl());
+    map.addEventListener('click', function() {
+        if (currentInfoWin) { currentInfoWin.close(); currentInfoWin = null; }
+    });
+    // 监听地图移动，更新当前位置
+    map.addEventListener('moveend', function() {
+        var c = map.getCenter();
+        currentPoint = new BMapGL.Point(c.lng, c.lat);
+        currentZoom = map.getZoom();
+    });
+    // 初始化当前位置
+    var c = map.getCenter();
+    currentPoint = new BMapGL.Point(c.lng, c.lat);
+    console.log('[地图] 初始化完成');
+}
+
+// ==================== 清除标记 ====================
+function clearMarkers() {
+    for (var i = 0; i < markers.length; i++) {
+        map.removeOverlay(markers[i]);
+    }
+    markers = [];
+    if (currentInfoWin) {
+        currentInfoWin.close();
+        currentInfoWin = null;
+    }
+}
+
+// ==================== 在地图上标记高校 ====================
+function flyToUniversity(name, lng, lat, province, city, level, nature) {
+    if (!mapOk || !map) {
+        showToast('地图未加载，请检查网络和百度地图AK');
+        return;
+    }
+
+    // 清除旧标记
+    clearMarkers();
+
+    // 目标坐标
+    var targetPoint = new BMapGL.Point(lng, lat);
+    var targetZoom = 18;
+
+    // 创建自定义标记图标
+    var markerColor = (level === '本科') ? '#1565c0' : '#ef6c00';
+    var levelChar = (level === '本科') ? 'B' : 'Z';
+    var svgIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="46" viewBox="0 0 28 38">' +
+        '<defs><filter id="shadow"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity="0.3"/></filter></defs>' +
+        '<path d="M14 0C6.3 0 0 6.3 0 14c0 10.5 14 24 14 24s14-13.5 14-24C28 6.3 21.7 0 14 0z" fill="' + markerColor + '" filter="url(#shadow)"/>' +
+        '<circle cx="14" cy="11" r="6" fill="white"/>' +
+        '<text x="14" y="13.5" text-anchor="middle" fill="' + markerColor + '" font-size="8" font-weight="bold" font-family="Arial">' + levelChar + '</text>' +
+        '</svg>';
+
+    var icon = new BMapGL.Icon(
+        'data:image/svg+xml,' + encodeURIComponent(svgIcon),
+        new BMapGL.Size(36, 46),
+        { anchor: new BMapGL.Size(18, 46) }
+    );
+
+    var marker = new BMapGL.Marker(targetPoint, { icon: icon });
+    map.addOverlay(marker);
+    markers.push(marker);
+
+    // 创建信息窗口（带完整学校名字的注记气泡）
+    var infoContent = '<div style="font-family:Microsoft YaHei,sans-serif;padding:4px 0;">' +
+        '<div style="font-size:15px;font-weight:bold;color:#1565c0;margin-bottom:6px;">' + escHtml(name) + '</div>' +
+        '<table style="font-size:12px;color:#555;border-collapse:collapse;">' +
+        '<tr><td style="padding:2px 8px 2px 0;color:#999;">省份：</td><td>' + escHtml(province || '未知') + '</td></tr>' +
+        '<tr><td style="padding:2px 8px 2px 0;color:#999;">城市：</td><td>' + escHtml(city || '未知') + '</td></tr>' +
+        '<tr><td style="padding:2px 8px 2px 0;color:#999;">层次：</td><td>' + escHtml(level || '未知') + '</td></tr>' +
+        '<tr><td style="padding:2px 8px 2px 0;color:#999;">性质：</td><td>' + escHtml(nature || '未知') + '</td></tr>' +
+        '<tr><td style="padding:2px 8px 2px 0;color:#999;">坐标：</td><td>' + lng.toFixed(5) + ', ' + lat.toFixed(5) + '</td></tr>' +
+        '</table></div>';
+
+    var infoWin = new BMapGL.InfoWindow(infoContent, {
+        width: 280,
+        title: '',
+        enableAutoPan: true
+    });
+
+    // 点击标记打开信息窗
+    marker.addEventListener('click', function() {
+        if (currentInfoWin) currentInfoWin.close();
+        infoWin.open(map, marker);
+        currentInfoWin = infoWin;
+    });
+
+    // 在标记旁显示学校名称标签
+    var label = new BMapGL.Label(name, {
+        position: targetPoint,
+        offset: new BMapGL.Size(18, -12)
+    });
+    label.setStyle({
+        color: '#1565c0',
+        fontSize: '13px',
+        fontWeight: 'bold',
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        background: 'rgba(255,255,255,0.95)',
+        border: '1px solid #1565c0',
+        borderRadius: '4px',
+        padding: '3px 8px',
+        boxShadow: '0 2px 8px rgba(0,0,0,0.2)'
+    });
+    map.addOverlay(label);
+    markers.push(label);  // 一起清除
+
+    // ======== 核心：地图丝滑飞行动画（先缩再放两步策略）========
+    // 1) 先缩回zoom 13（制造视觉差，确保flyTo有动画）
+    map.centerAndZoom(map.getCenter(), 13);
+
+    // 2) 延迟200ms后flyTo飞到目标学校zoom=18（50m比例尺）
+    setTimeout(function() {
+        if (typeof map.flyTo === 'function') {
+            map.flyTo(targetPoint, targetZoom);
+        } else {
+            map.centerAndZoom(targetPoint, targetZoom);
+        }
+    }, 200);
+
+    // 3) 飞到后弹出气泡注记（完整学校名+信息）
+    setTimeout(function() {
+        if (currentInfoWin) currentInfoWin.close();
+        infoWin.open(map, marker);
+        currentInfoWin = infoWin;
+    }, 1700);
+
+    currentPoint = targetPoint;
+    currentZoom = targetZoom;
+    lastFlyTime = Date.now();
+    showToast('正在飞往：' + name);
+}
+
+function escHtml(s) {
+    if (!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ==================== 渲染结果列表 ====================
+function renderResults(items, total) {
+    var list = $('rl');
+    list.innerHTML = '';
+    $('sr').textContent = total || 0;
+
+    if (!items || items.length === 0) {
+        list.innerHTML = '<div class="empty-state"><div class="icon">&#128533;</div><p>未找到匹配的高校</p></div>';
+        return;
+    }
+
+    for (var i = 0; i < items.length; i++) {
+        (function(item, idx) {
+            var div = document.createElement('div');
+            div.className = 'result-item';
+
+            var lng = item['经度(lng)'];
+            var lat = item['纬度(lat)'];
+            var hasLoc = (lng != null && lat != null && !isNaN(lng) && !isNaN(lat));
+            if (!hasLoc) div.className += ' no-loc';
+
+            var lngStr = hasLoc ? Number(lng).toFixed(4) : '--';
+            var latStr = hasLoc ? Number(lat).toFixed(4) : '--';
+            var name = item['学校名称'] || '';
+            var prov = item['省份'] || '';
+            var city = item['城市'] || '';
+            var level = item['办学层次'] || '';
+            var nature = item['办学性质'] || '';
+
+            div.innerHTML =
+                '<div class="title"><span class="idx">' + (idx + 1) + '.</span>' + escHtml(name) + '</div>' +
+                '<div class="subtitle">' + escHtml(prov) + ' ' + escHtml(city) + '</div>' +
+                '<div class="tags">' +
+                '<span class="tag level">' + escHtml(level) + '</span>' +
+                '<span class="tag nature">' + escHtml(nature) + '</span>' +
+                (hasLoc ? '<span class="tag loc">' + lngStr + ',' + latStr + '</span>' : '<span class="tag" style="background:#ffebee;color:#c62828;">无坐标</span>') +
+                '</div>';
+
+            if (hasLoc) {
+                div.addEventListener('click', function() {
+                    // 高亮当前项
+                    var all = document.querySelectorAll('.result-item');
+                    for (var j = 0; j < all.length; j++) all[j].classList.remove('active');
+                    div.classList.add('active');
+
+                    // 滚动到可视区域
+                    div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+                    // 地图飞行
+                    flyToUniversity(name, lng, lat, prov, city, level, nature);
+                });
+            }
+
+            list.appendChild(div);
+        })(items[i], i);
+    }
+}
+
+// ==================== 搜索 ====================
+async function doSearch() {
+    $('loader').classList.add('show');
+
+    var keyword = $('kw').value.trim();
+    var province = $('fp').value;
+    var level = $('fl').value;
+    var nature = $('fn').value;
+
+    var params = new URLSearchParams();
+    if (keyword) params.append('keyword', keyword);
+    if (province) params.append('province', province);
+    if (level) params.append('level', level);
+    if (nature) params.append('nature', nature);
+    params.append('size', '5000');
+
+    try {
+        var resp = await fetch('/api/universities?' + params.toString());
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        var data = await resp.json();
+        if (data.error) {
+            $('rl').innerHTML = '<div class="empty-state"><div class="icon">&#9888;</div><p>' + data.error + '</p></div>';
+            $('sr').textContent = '0';
+        } else {
+            renderResults(data.data || [], data.total);
+        }
+    } catch (e) {
+        console.error('查询失败:', e);
+        $('rl').innerHTML = '<div class="empty-state"><div class="icon">&#9888;</div><p>查询失败: ' + e.message + '<br><small>请检查服务器是否正常运行</small></p></div>';
+    }
+
+    $('loader').classList.remove('show');
+}
+
+// ==================== 重置 ====================
+function resetAll() {
+    $('kw').value = '';
+    $('fp').value = '';
+    $('fl').value = '';
+    $('fn').value = '';
+    clearMarkers();
+    $('rl').innerHTML = '<div class="empty-state"><div class="icon">&#128270;</div><p>输入关键词或选择筛选条件<br>开始查询全国高校数据</p></div>';
+    $('sr').textContent = '0';
+    // 回到全国视野
+    if (mapOk && map) {
+        map.flyTo(new BMapGL.Point(116.404, 39.915), 5, { duration: 1000 });
+    }
+}
+
+// ==================== 键盘事件 ====================
+$('kw').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') doSearch();
+});
+
+// ==================== 初始化 ====================
+async function loadStats() {
+    try {
+        var r = await fetch('/api/stats');
+        var d = await r.json();
+        $('st').textContent = d['总高校数'] || 0;
+        $('su').textContent = (d['按办学层次'] || {})['本科'] || 0;
+        $('sp').textContent = (d['按办学性质'] || {})['公办'] || 0;
+    } catch (e) { console.error('统计加载失败:', e); }
+}
+
+async function loadProvinces() {
+    try {
+        var r = await fetch('/api/provinces');
+        var d = await r.json();
+        if (d.provinces) {
+            var sel = $('fp');
+            for (var i = 0; i < d.provinces.length; i++) {
+                var o = document.createElement('option');
+                o.value = d.provinces[i];
+                o.textContent = d.provinces[i];
+                sel.appendChild(o);
+            }
+        }
+    } catch (e) { console.error('省份加载失败:', e); }
+}
+
+window.onload = function() {
+    initMap();
+    loadStats();
+    loadProvinces();
+};
+</script>
+
+</body>
+</html>
